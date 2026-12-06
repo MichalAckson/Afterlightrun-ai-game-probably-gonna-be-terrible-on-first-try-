@@ -1,4 +1,4 @@
-name: Android APK
+name: Android APK and emulator smoke test
 
 on:
   push:
@@ -15,7 +15,7 @@ env:
 
 jobs:
   validate-and-export:
-    name: Validate project and export Android APK
+    name: Validate Godot project and export ARM64 APK
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -29,7 +29,7 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools'
-      - name: Generate original assets
+      - name: Generate original graphics and radio performances
         run: |
           sudo apt-get update
           sudo apt-get install -y python3-pil espeak
@@ -55,11 +55,18 @@ jobs:
             cp -a /tmp/godot-templates/. "$TEMPLATE_DIR/"
           fi
           echo "$GODOT_VERSION.stable" > "$TEMPLATE_DIR/version.txt"
-      - name: Import and validate project scripts
+      - name: Import and parse Godot project
         run: |
           set -o pipefail
           Godot_v$GODOT_VERSION-stable_linux.x86_64 --headless --editor --path . --quit 2>&1 | tee godot-import.log
           if grep -E "SCRIPT ERROR|Parse Error|Failed to load script" godot-import.log; then
+            exit 1
+          fi
+      - name: Headless scene runtime smoke test
+        run: |
+          set -o pipefail
+          Godot_v$GODOT_VERSION-stable_linux.x86_64 --headless --path . --quit-after 120 2>&1 | tee godot-runtime.log
+          if grep -E "SCRIPT ERROR|Parse Error|Failed to load script" godot-runtime.log; then
             exit 1
           fi
       - name: Export ARM64 Android debug APK
@@ -68,10 +75,55 @@ jobs:
           mkdir -p build
           Godot_v$GODOT_VERSION-stable_linux.x86_64 --headless --path . --export-debug "Android" build/Afterlight-Android-debug.apk
           test -s build/Afterlight-Android-debug.apk
-      - name: Upload APK
+      - name: Upload APK for device testing
         uses: actions/upload-artifact@v4
         with:
           name: Afterlight-Android-debug
           path: build/Afterlight-Android-debug.apk
           if-no-files-found: error
+          retention-days: 14
+
+  android-emulator-smoke-test:
+    name: Install and launch APK in Android VM
+    needs: validate-and-export
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: Afterlight-Android-debug
+          path: build
+      - name: Boot Android emulator and test app
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          cores: 2
+          ram-size: 2048M
+          heap-size: 512M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            adb install -r build/Afterlight-Android-debug.apk
+            adb logcat -c
+            adb shell monkey -p com.afterlight.fiveruns 1
+            sleep 25
+            adb shell pidof com.afterlight.fiveruns
+            adb shell screencap -p /sdcard/afterlight-start.png
+            adb pull /sdcard/afterlight-start.png afterlight-emulator.png
+            adb logcat -d > afterlight-emulator.log
+            if grep -E "FATAL EXCEPTION|SCRIPT ERROR|Parse Error|Failed to load script" afterlight-emulator.log; then
+              exit 1
+            fi
+      - name: Upload Android VM screenshot and log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Afterlight-Android-VM-test
+          path: |
+            afterlight-emulator.png
+            afterlight-emulator.log
+          if-no-files-found: warn
           retention-days: 14
