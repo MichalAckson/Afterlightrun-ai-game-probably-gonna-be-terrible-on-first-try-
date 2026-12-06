@@ -202,6 +202,7 @@ func _make_city() -> void:
 	windows.name = "InstancedWindowLights"
 	windows.multimesh = window_multi
 	var window_material := _mat(Color.WHITE)
+	window_material.vertex_color_use_as_albedo = true
 	window_material.emission_enabled = true
 	window_material.emission = Color(1.0, 0.70, 0.36)
 	window_material.emission_energy_multiplier = 0.55
@@ -240,7 +241,7 @@ func _make_city() -> void:
 			_static_box(Vector3(0.10, 5.2, 0.10), Vector3(side * 11.4, 2.6, z), Color(0.09, 0.12, 0.16), false)
 	for z in range(-165, 90, 34):
 		for side in [-1.0, 1.0]:
-			var pole_x := side * 12.0
+			var pole_x: float = float(side) * 12.0
 			_static_box(Vector3(0.12, 7.0, 0.12), Vector3(pole_x, 3.5, z), Color(0.055, 0.075, 0.10), false)
 			_static_box(Vector3(1.45, 0.10, 0.12), Vector3(pole_x - side * 0.62, 6.8, z), Color(0.055, 0.075, 0.10), false)
 			var lamp := MeshInstance3D.new()
